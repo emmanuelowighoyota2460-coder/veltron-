@@ -1,0 +1,30 @@
+{
+  "_sandbox": true,
+  "plan": {
+    "id": 0,
+    "name": "Sandbox preview",
+    "expires_at": null,
+    "in_grace": false,
+    "grace_ends_at": null,
+    "auto_renew": false
+  },
+  "services": [
+    { "slug": "sms", "name": "SMS Verification", "in_plan": true, "available": true, "discount_pct": 0, "key_has_scope": true },
+    { "slug": "email", "name": "Email Verification", "in_plan": true, "available": true, "discount_pct": 0, "key_has_scope": true },
+    { "slug": "esim", "name": "eSIM Data Plans", "in_plan": true, "available": true, "discount_pct": 0, "key_has_scope": true },
+    { "slug": "virtual_card", "name": "Virtual Cards", "in_plan": true, "available": true, "discount_pct": 0, "key_has_scope": true },
+    { "slug": "buy_account", "name": "Digital Accounts", "in_plan": true, "available": true, "discount_pct": 0, "key_has_scope": true },
+    { "slug": "domain", "name": "Domain Registration", "in_plan": true, "available": true, "discount_pct": 0, "key_has_scope": true },
+    { "slug": "website", "name": "Websites", "in_plan": true, "available": true, "discount_pct": 0, "key_has_scope": true },
+    { "slug": "webmail", "name": "Business Email", "in_plan": true, "available": true, "discount_pct": 0, "key_has_scope": true },
+    { "slug": "proxy", "name": "Buy Proxy", "in_plan": true, "available": true, "discount_pct": 0, "key_has_scope": true },
+    { "slug": "photo_editor", "name": "AI Photo Editor", "in_plan": true, "available": true, "discount_pct": 0, "key_has_scope": true },
+    { "slug": "marketplace", "name": "Marketplace Orders", "in_plan": true, "available": true, "discount_pct": 0, "key_has_scope": true },
+    { "slug": "buy_crypto", "name": "Buy Crypto", "in_plan": true, "available": true, "discount_pct": 0, "key_has_scope": true },
+    { "slug": "call", "name": "Custom Caller", "in_plan": true, "available": true, "discount_pct": 0, "key_has_scope": true }
+  ],
+  "websites": { "in_plan": true, "types": [] },
+  "capabilities": { "custom_domain": false },
+  "key": { "id": 0, "scopes": [] },
+  "version": "sandbox-1"
+}

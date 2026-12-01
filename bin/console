@@ -1,0 +1,243 @@
+#!/usr/bin/env php
+<?php
+declare(strict_types=1);
+
+/**
+ * Veltron Digital console.
+ *
+ *   php bin/console install
+ *   php bin/console migrate
+ *   php bin/console migrate:fresh --force
+ *   php bin/console db:seed
+ *   php bin/console admin:create --email=admin@example.com --password=... --name="Admin"
+ *   php bin/console catalog:sync
+ *   php bin/console savings:run
+ *   php bin/console ledger:verify
+ *   php bin/console key:generate
+ */
+
+use App\Core\Config;
+use App\Core\Database;
+use App\Core\Env;
+use App\Core\Migrator;
+use App\Core\Schema;
+
+require dirname(__DIR__) . '/app/bootstrap.php';
+require dirname(__DIR__) . '/database/seeders/DatabaseSeeder.php';
+
+if (PHP_SAPI !== 'cli') {
+    exit("Console commands must be run from the command line.\n");
+}
+
+$argv = $_SERVER['argv'];
+array_shift($argv);
+$command = $argv[0] ?? 'help';
+$options = [];
+foreach (array_slice($argv, 1) as $argument) {
+    if (str_starts_with($argument, '--')) {
+        $parts = explode('=', substr($argument, 2), 2);
+        $options[$parts[0]] = $parts[1] ?? true;
+    }
+}
+
+function line(string $message = ''): void
+{
+    echo $message . PHP_EOL;
+}
+
+function fail(string $message): never
+{
+    fwrite(STDERR, '✖ ' . $message . PHP_EOL);
+    exit(1);
+}
+
+function ensureInstalled(): void
+{
+    try {
+        Database::scalar('SELECT COUNT(*) FROM users');
+    } catch (Throwable) {
+        fail('Database is not initialised. Run: php bin/console install');
+    }
+}
+
+try {
+    switch ($command) {
+        case 'install':
+            line('Veltron Digital — installation');
+            line('-------------------------------');
+            if (!is_file(BASE_PATH . '/.env')) {
+                line('! No .env found. Copy .env.example to .env and set APP_URL/APP_KEY first.');
+            }
+            $migrator = new Migrator(new Schema(Database::connection()));
+            $ran = $migrator->up();
+            line($ran === [] ? '✓ Schema already up to date' : '✓ Applied ' . count($ran) . ' migration(s)');
+            (new DatabaseSeeder())->run();
+            line('✓ Baseline data seeded (plans, permissions, categories, settings, ledger accounts)');
+            line('');
+            line('Next: php bin/console admin:create --email=you@example.com --name="Your Name"');
+            break;
+
+        case 'migrate':
+            $migrator = new Migrator(new Schema(Database::connection()));
+            $ran = $migrator->up();
+            line($ran === [] ? 'Nothing to migrate.' : 'Applied: ' . implode(', ', $ran));
+            break;
+
+        case 'migrate:fresh':
+            if (!isset($options['force'])) {
+                fail('This drops every table. Re-run with --force.');
+            }
+            $migrator = new Migrator(new Schema(Database::connection()));
+            $migrator->fresh();
+            $ran = $migrator->up();
+            line('Database rebuilt: ' . count($ran) . ' migration(s).');
+            break;
+
+        case 'db:seed':
+            ensureInstalled();
+            (new DatabaseSeeder())->run();
+            line('✓ Seeders executed.');
+            break;
+
+        case 'admin:create':
+            ensureInstalled();
+            $email = strtolower(trim((string) ($options['email'] ?? '')));
+            $name = trim((string) ($options['name'] ?? 'Platform Administrator'));
+            $password = (string) ($options['password'] ?? '');
+
+            if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                fail('Provide a valid --email.');
+            }
+            if ($password === '') {
+                $password = readPassword();
+            }
+            if (strlen($password) < 10 || !preg_match('/[A-Za-z]/', $password) || !preg_match('/[0-9]/', $password)) {
+                fail('Password must be at least 10 characters and include a letter and a number.');
+            }
+
+            $existing = Database::first('SELECT id, role FROM users WHERE email = :email', ['email' => $email]);
+            if ($existing !== null) {
+                Database::update('users', [
+                    'password_hash' => password_hash($password, PASSWORD_DEFAULT),
+                    'role' => 'admin',
+                    'status' => 'active',
+                    'email_verified_at' => now(),
+                    'updated_at' => now(),
+                ], 'id = :id', ['id' => $existing['id']]);
+                line('✓ Existing account promoted to administrator: ' . $email);
+                break;
+            }
+
+            $userId = Database::insert('users', [
+                'uuid' => uuid(),
+                'name' => $name,
+                'email' => $email,
+                'password_hash' => password_hash($password, PASSWORD_DEFAULT),
+                'role' => 'admin',
+                'status' => 'active',
+                'email_verified_at' => now(),
+                'kyc_status' => 'verified',
+                'referral_code' => strtoupper(substr(bin2hex(random_bytes(4)), 0, 8)),
+                'currency' => (string) Config::get('app.currency', 'USD'),
+                'timezone' => (string) Config::get('app.timezone', 'UTC'),
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+            $wallet = app_wallet_currency();
+            Database::insert('wallets', [
+                'user_id' => $userId,
+                'currency' => $wallet,
+                'balance_minor' => 0,
+                'available_minor' => 0,
+                'pending_minor' => 0,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+            line('✓ Administrator created: ' . $email);
+            break;
+
+        case 'key:generate':
+            $envPath = BASE_PATH . '/.env';
+            if (!is_file($envPath)) {
+                fail('No .env file found. Copy .env.example to .env first.');
+            }
+            $key = base64_encode(random_bytes(32));
+            $contents = (string) file_get_contents($envPath);
+            if (preg_match('/^APP_KEY=.*$/m', $contents)) {
+                $contents = preg_replace('/^APP_KEY=.*$/m', 'APP_KEY=' . $key, $contents) ?? $contents;
+            } else {
+                $contents .= PHP_EOL . 'APP_KEY=' . $key . PHP_EOL;
+            }
+            file_put_contents($envPath, $contents, LOCK_EX);
+            line('✓ APP_KEY written to .env');
+            break;
+
+        case 'catalog:sync':
+            ensureInstalled();
+            $result = (new App\Services\CatalogService())->sync();
+            if (!$result['ok']) {
+                fail('Catalogue sync failed: ' . $result['message']);
+            }
+            line('✓ Catalogue synced — ' . $result['services'] . ' service(s), plan version ' . ($result['version'] ?: 'n/a'));
+            break;
+
+        case 'savings:run':
+            ensureInstalled();
+            $summary = (new App\Services\SavingsService())->runDueSchedules();
+            line(sprintf('Savings schedules processed: %d, credited: %d, skipped: %d', $summary['processed'], $summary['credited'], $summary['skipped']));
+            break;
+
+        case 'ledger:verify':
+            ensureInstalled();
+            $result = (new App\Services\LedgerService())->verifyBalances();
+            line($result['ok'] ? '✓ Ledger is consistent.' : '✖ Ledger discrepancies found.');
+            foreach ($result['issues'] as $issue) {
+                line('  - ' . $issue);
+            }
+            exit($result['ok'] ? 0 : 1);
+
+        case 'webhooks:list':
+            ensureInstalled();
+            foreach (Database::all('SELECT event, status, received_at FROM webhook_events ORDER BY id DESC LIMIT 50') as $row) {
+                line(sprintf('%s  %-45s %s  %s', $row['received_at'], $row['event'], $row['status'], ''));
+            }
+            break;
+
+        case 'help':
+        default:
+            line('Veltron Digital console');
+            line('');
+            line('  install                     Run migrations and baseline seeders');
+            line('  migrate                     Apply pending migrations');
+            line('  migrate:fresh --force       Drop everything and rebuild');
+            line('  db:seed                     Re-run baseline seeders');
+            line('  admin:create                Create or promote an administrator');
+            line('  key:generate                Generate APP_KEY into .env');
+            line('  catalog:sync                Synchronise the Tudowebs catalogue & plan');
+            line('  savings:run                 Process due savings schedules (cron)');
+            line('  ledger:verify               Reconcile wallet balances against the ledger');
+            break;
+    }
+} catch (Throwable $e) {
+    fail(Config::get('app.debug') ? $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine() : $e->getMessage());
+}
+
+function readPassword(): string
+{
+    line('Password (input hidden):');
+    $isTty = stream_isatty(STDIN);
+    if ($isTty) {
+        shell_exec('stty -echo');
+    }
+    $password = trim((string) fgets(STDIN));
+    if ($isTty) {
+        shell_exec('stty echo');
+        line('');
+    }
+    return $password;
+}
+
+function app_wallet_currency(): string
+{
+    return (string) Config::get('app.currency', 'USD');
+}

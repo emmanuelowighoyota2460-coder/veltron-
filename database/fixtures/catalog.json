@@ -1,0 +1,19 @@
+{
+  "_sandbox": true,
+  "_notice": "Local read-only fixture used to preview Veltron service discovery without a live key. It is NOT an API specification. Configure TUDOWEBS_API_KEY and disable TUDOWEBS_SANDBOX to use the real catalogue.",
+  "services": [
+    { "slug": "sms", "name": "SMS Verification", "category": "SMS Verification", "base": "/v1/sms", "scopes": ["sms:read", "sms:write"] },
+    { "slug": "email", "name": "Email Verification", "category": "Email Verification", "base": "/v1/email", "scopes": ["email:read", "email:write"] },
+    { "slug": "esim", "name": "eSIM Data Plans", "category": "eSIM Services", "base": "/v1/esim", "scopes": ["esim:read", "esim:write"] },
+    { "slug": "virtual_card", "name": "Virtual Cards", "category": "Virtual Cards", "base": "/v1/virtual-card", "scopes": ["virtual_card:read", "virtual_card:write"] },
+    { "slug": "buy_account", "name": "Digital Accounts", "category": "Digital Accounts", "base": "/v1/accounts", "scopes": ["buy_account:read", "buy_account:write"] },
+    { "slug": "domain", "name": "Domain Registration", "category": "Domain Registration", "base": "/v1/domains", "scopes": ["domain:read", "domain:write"] },
+    { "slug": "website", "name": "Websites", "category": "Websites & Hosting", "base": "/v1/websites", "scopes": ["website:read", "website:write"] },
+    { "slug": "webmail", "name": "Business Email", "category": "Websites & Hosting", "base": "/v1/webmail", "scopes": ["webmail:read", "webmail:write"] },
+    { "slug": "proxy", "name": "Buy Proxy", "category": "Proxy Services", "base": "/v1/proxy", "scopes": ["proxy:read", "proxy:write"] },
+    { "slug": "photo_editor", "name": "AI Photo Editor", "category": "AI Photo Editing", "base": "/v1/photo-editor", "scopes": ["photo_editor:read", "photo_editor:write"] },
+    { "slug": "marketplace", "name": "Marketplace Orders", "category": "Digital Marketplace", "base": "/v1/marketplace", "scopes": ["marketplace:read", "marketplace:write"] },
+    { "slug": "buy_crypto", "name": "Buy Crypto", "category": "Cryptocurrency Purchasing", "base": "/v1/buy-crypto", "scopes": ["buy_crypto:read", "buy_crypto:write"] },
+    { "slug": "call", "name": "Custom Caller", "category": "Calls & Communication", "base": "/v1/calls", "scopes": ["call:read", "call:write"] }
+  ]
+}

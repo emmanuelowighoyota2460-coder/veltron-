@@ -1,0 +1,10 @@
+# Root .htaccess — used when the hosting document root cannot be moved to /public.
+# On a VPS or cPanel subdomain, point the document root at /public instead.
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^(app|config|database|routes|storage|templates|tests|bin|docs)(/|$) - [F,L]
+    RewriteCond %{REQUEST_URI} !^/public/
+    RewriteRule ^(.*)$ public/$1 [L]
+</IfModule>
+
+Options -Indexes

@@ -1,6 +1,14 @@
 # Logs
 logs
 *.log
+
+# Veltron Digital runtime data
+/storage/*.sqlite
+/storage/*.sqlite-*
+/storage/cache/*
+/storage/uploads/*
+!/storage/cache/.gitkeep
+!/storage/uploads/.gitkeep
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
@@ -155,3 +163,6 @@ vite.config.ts.timestamp-*
 .nx/cache
 .nx/workspace-data
 .nx/migrate-runs
+
+# Review screenshots (local only)
+artifacts/
