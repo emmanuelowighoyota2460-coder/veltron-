@@ -51,7 +51,7 @@ Free-plan limits that matter here: PHP/HTML/JS files **1 MB**, `.htaccess`
 no SSH, no cron and no outbound SMTP. `bin/build-release` fails the build if any
 file exceeds those limits.
 
-## 2. Repository secrets for the FTP workflow
+## 2. Repository secrets and variables for the workflow
 
 The workflow needs exactly **three** repository secrets — Settings → Secrets and
 variables → Actions → *New repository secret* (or set the same names as
@@ -63,8 +63,21 @@ environment secrets on an `infinityfree` environment if you want approvals):
 | `FTP_USERNAME` | `if0_12345678` | Same **FTP Details** table. |
 | `FTP_PASSWORD` | *(random)* | Same table. This is the **hosting account password**, not your InfinityFree client-area login. Click *show* to reveal it. |
 
-Nothing else is needed. The workflow connects with **explicit TLS on port 21**
-(`protocol: ftps`), which is the only encrypted mode InfinityFree supports.
+It also needs **one repository variable** — Settings → Secrets and variables →
+Actions → **Variables** tab → *New repository variable* (a variable, not a
+secret: the URL is public and appears in the log):
+
+| Variable | Example | Used by |
+| --- | --- | --- |
+| `SITE_URL` | `https://your-domain.infinityfreeapp.com` | The **Post-deploy smoke check** step, which runs after the upload and fails the job if `/.env`, `/app/` or `/storage/` answer with a `2xx` status. Include the scheme, no trailing slash, no path. |
+
+If `SITE_URL` is missing the deploy job fails with an instruction to add it
+rather than skipping the check silently. Use the domain as the host actually
+serves it (the free subdomain is fine); a redirect from `http://` to `https://`
+is reported as a warning, but point it straight at the final origin.
+
+The workflow connects with **explicit TLS on port 21** (`protocol: ftps`), which
+is the only encrypted mode InfinityFree supports.
 
 ## 3. First deploy
 
@@ -75,7 +88,12 @@ Nothing else is needed. The workflow connects with **explicit TLS on port 21**
    contents of `htdocs/` to `./htdocs/` on the account. It never uses
    `dangerous-clean-slate`, so a re-deploy never deletes `.env`, the database or
    logs — and it excludes them explicitly.
-4. Create `htdocs/.env` **once** (File Manager or an FTP client) by copying
+4. It then fetches `SITE_URL/.env`, `/app/` and `/storage/` and **fails the run**
+   if any of them returns a `2xx` status (or if `/.env` returns a body that
+   contains `APP_KEY`). A site that is not up yet is only a warning at the root
+   URL, so the same step works on the very first deploy, before `setup.php` has
+   been run. Expect `403` on all three paths.
+5. Create `htdocs/.env` **once** (File Manager or an FTP client) by copying
    `.env.example`, then set at least:
 
    ```ini
@@ -102,10 +120,10 @@ Nothing else is needed. The workflow connects with **explicit TLS on port 21**
    php -r "echo base64_encode(random_bytes(32)), PHP_EOL;"
    ```
 
-5. Open `https://your-domain/setup.php`, paste `INSTALL_TOKEN`, and create the
+6. Open `https://your-domain/setup.php`, paste `INSTALL_TOKEN`, and create the
    administrator. It applies migrations, seeds baseline data and writes
    `htdocs/storage/installed.lock`.
-6. **Remove `INSTALL_TOKEN` from `.env`** (then `setup.php` answers `404`) and
+7. **Remove `INSTALL_TOKEN` from `.env`** (then `setup.php` answers `404`) and
    delete `setup.php` from `htdocs`.
 
 Later pushes re-upload `setup.php`; it stays inert — `404` without
@@ -123,7 +141,7 @@ Check these on the real domain, in this order:
 | --- | --- | --- |
 | 1 | `https://your-domain/` | `200`, landing page renders with styling and no PHP error text |
 | 2 | `/assets/css/app.css` | `200`, content-type `text/css` (asset URLs carry a `?v=` hash) |
-| 3 | `/login` | `200`; sign in with the administrator created in step 5 |
+| 3 | `/login` | `200`; sign in with the administrator created in step 6 |
 | 4 | after sign-in | redirect to `/admin`; dashboard stats render |
 | 5 | `/setup.php` | `404` after `INSTALL_TOKEN` is removed (`403` if the lock exists) |
 | 6 | `/.env`, `/app/Core/App.php`, `/storage/logs/` | `403` each |
@@ -133,6 +151,7 @@ Check these on the real domain, in this order:
 | 10 | `htdocs/storage/logs/` | `php-error.log` exists and is empty apart from expected entries |
 | 11 | deposits/withdrawals | still disabled until payment gateways are configured |
 | 12 | a second push to `main` | deploy job succeeds and the live `.env`/database survive |
+| 13 | the deploy log's **Post-deploy smoke check** step | all three paths logged as `(blocked)`; the job fails by itself if one is reachable |
 
 Also confirm in the panel that the account's PHP version is 8.3 and that the
 MySQL database is the one referenced by `.env`.
@@ -159,6 +178,10 @@ MySQL database is the one referenced by `.env`.
 | Symptom | Cause | Fix |
 | --- | --- | --- |
 | Deploy fails: "Missing repository secrets" | Secrets not added, or added as *variables* | Add `FTP_SERVER`, `FTP_USERNAME`, `FTP_PASSWORD` as **secrets** |
+| Deploy fails: "SITE_URL is not set" | The smoke check has no target to test | Add `SITE_URL` as a repository **variable** under Settings → Secrets and variables → Actions → Variables |
+| Deploy fails: "… is reachable (HTTP 200)" | `.htaccess` did not upload, or `AllowOverride`/`mod_rewrite` is off on the account | Re-run the workflow so `htdocs/.htaccess` is uploaded; if it persists, contact InfinityFree support — the release must not stay live |
+| Deploy fails: "/.env answered … but the body still contains APP_KEY" | A rewrite or PHP handler serves `.env` as text | Same fix as above; rotate `APP_KEY` and any gateway keys afterwards, they have been public |
+| Smoke check "could not be fetched" | Domain or DNS not live yet, or the free SSL certificate is mid-issue | Open `SITE_URL` in a browser, then re-run the workflow |
 | Deploy fails: "FTP_SERVER must be a bare hostname" | Value starts with `ftp://` or contains a path | Use `ftpupload.net` |
 | FTP login rejected | Using the client-area password, or the account was never opened in the panel | Use the hosting account password from **FTP Details**; open the control panel once |
 | TLS handshake fails | Network or certificate mismatch on the host | Retry; only if the certificate is the problem set `security: loose`. Plain `protocol: ftp` is a last resort — it sends the password unencrypted |

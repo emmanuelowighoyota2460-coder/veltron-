@@ -5,6 +5,8 @@ name: InfinityFree release
 #   FTP_SERVER    ftpupload.net            (hostname only, no ftp:// and no path)
 #   FTP_USERNAME  if0_XXXXXXXX             ("FTP Details" in the client area)
 #   FTP_PASSWORD  the hosting account password shown under "FTP Details"
+# and the public origin is set as a repository VARIABLE:
+#   SITE_URL      https://your-domain.infinityfreeapp.com   (smoke check target)
 on:
   push:
     branches: [main]
@@ -114,8 +116,77 @@ jobs:
             **/storage/cache/**
             **/storage/uploads/**
 
-      - name: Deploy summary
+      # A deploy is not finished until the release is proven not to expose its
+      # own source. SITE_URL is a repository *variable*, not a secret: the
+      # public origin of the hosting account.
+      - name: Post-deploy smoke check
+        env:
+          SITE_URL: ${{ vars.SITE_URL }}
         run: |
-          echo "Uploaded the release to htdocs/." | tee -a "$GITHUB_STEP_SUMMARY"
-          echo "First install only: create htdocs/.env, then open /setup.php with INSTALL_TOKEN." | tee -a "$GITHUB_STEP_SUMMARY"
-          echo "After installing, remove INSTALL_TOKEN and delete setup.php; later pushes re-upload it, but it stays inert (404 without a token, 403 once installed)." | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ -z "$SITE_URL" ]; then
+            echo "::error::SITE_URL is not set. Add it as a repository variable (Settings -> Secrets and variables -> Actions -> Variables), e.g. https://your-domain.infinityfreeapp.com. See docs/INFINITYFREE.md."
+            exit 1
+          fi
+          SITE_URL="${SITE_URL%/}"
+          case "$SITE_URL" in
+            http://*|https://*) ;;
+            *) echo "::error::SITE_URL must start with http:// or https:// (it is '$SITE_URL')."; exit 1 ;;
+          esac
+
+          curl_check() {
+            # Prints the status code; a transport error is reported as failure.
+            curl -sS -o "$2" -w '%{http_code}' --max-time 30 \
+              --retry 3 --retry-delay 10 --retry-all-errors "$1"
+          }
+
+          echo "Smoke checking $SITE_URL"
+
+          # The site must answer at all; a redirect or an error is only a
+          # warning, because the deny checks below do not depend on the app
+          # being installed yet (a first deploy is checked before setup.php runs).
+          root_body="$(mktemp)"
+          if ! root_code="$(curl_check "$SITE_URL/" "$root_body")"; then
+            echo "::error::$SITE_URL/ could not be fetched. Is the domain live and DNS propagated?"
+            exit 1
+          fi
+          echo "  / -> $root_code"
+          case "$root_code" in
+            2*) ;;
+            3*) echo "::warning::$SITE_URL/ redirects ($root_code); expected a rendered 200 page. Check APP_URL and whether setup.php still has to run." ;;
+            *) echo "::warning::$SITE_URL/ answered $root_code; running the deny checks anyway." ;;
+          esac
+          rm -f "$root_body"
+
+          failed=0
+          for path in /.env /app/ /storage/; do
+            body="$(mktemp)"
+            if ! code="$(curl_check "$SITE_URL$path" "$body")"; then
+              echo "::error::$SITE_URL$path could not be fetched, so it cannot be proven protected."
+              rm -f "$body"
+              failed=1
+              continue
+            fi
+            if [ "$code" -ge 200 ] && [ "$code" -lt 300 ]; then
+              echo "::error::$SITE_URL$path is reachable (HTTP $code). The release is exposed: re-upload htdocs/.htaccess and confirm AllowOverride/mod_rewrite. See docs/INFINITYFREE.md section 6."
+              failed=1
+            elif [ "$path" = "/.env" ] && grep -q 'APP_KEY' "$body"; then
+              echo "::error::$SITE_URL/.env answered $code but the body still contains APP_KEY."
+              failed=1
+            else
+              echo "  $path -> $code (blocked)"
+            fi
+            rm -f "$body"
+          done
+
+          if [ "$failed" -ne 0 ]; then
+            echo "::error::Post-deploy smoke check failed; the live site exposes files that must stay private."
+            exit 1
+          fi
+          echo "/.env, /app/ and /storage/ are not reachable on $SITE_URL." | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+
+      - name: Deploy summary
+        if: success()
+        run: |
+          echo "Uploaded the release to htdocs/ and the live site passed the smoke check." | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+          echo "First install only: create htdocs/.env, then open /setup.php with INSTALL_TOKEN." | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+          echo "After installing, remove INSTALL_TOKEN and delete setup.php; later pushes re-upload it, but it stays inert (404 without a token, 403 once installed)." | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
