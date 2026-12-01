@@ -16,8 +16,10 @@ use App\Core\Migrator;
 use App\Core\Schema;
 use App\Services\AdminAccountService;
 
-require dirname(__DIR__) . '/app/bootstrap.php';
-require dirname(__DIR__) . '/database/seeders/DatabaseSeeder.php';
+// The InfinityFree package is flattened into htdocs, so app/ sits beside this
+// file rather than one level above it.
+require __DIR__ . '/app/bootstrap.php';
+require __DIR__ . '/database/seeders/DatabaseSeeder.php';
 
 $lockFile = BASE_PATH . '/storage/installed.lock';
 $token = trim((string) Env::get('INSTALL_TOKEN', ''));

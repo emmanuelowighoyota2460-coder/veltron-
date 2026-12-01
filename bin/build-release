@@ -8,17 +8,19 @@ declare(strict_types=1);
  *   php bin/build-release
  *
  * Output:
- *   build/infinityfree/          htdocs/ + application code one level above
+ *   build/infinityfree/htdocs/     the complete web root — upload this
  *   build/veltron-infinityfree.zip
  *
- * The layout puts the web root in `htdocs/` and application code, `.env`,
- * `config/` and `storage/` outside it, which is how InfinityFree accounts are
- * normally organised (FTP root containing `htdocs`).
+ * InfinityFree deletes anything uploaded outside `htdocs` and confines PHP
+ * file writes to it (`open_basedir`), so the application code, config and
+ * storage live *inside* the web root. htdocs/.htaccess blocks those
+ * directories from HTTP instead of relying on them being above the web root.
  */
 
 $root = dirname(__DIR__);
 $buildDir = $root . '/build';
 $out = $buildDir . '/infinityfree';
+$web = $out . '/htdocs';
 $zipPath = $buildDir . '/veltron-infinityfree.zip';
 
 function rrmdir(string $dir): void
@@ -83,47 +85,82 @@ function copyFile(string $source, string $target): void
     copy($source, $target);
 }
 
+/**
+ * InfinityFree silently deletes files over its per-type limits, which would
+ * otherwise show up as a mysteriously broken deploy.
+ */
+function assertUploadLimits(string $webRoot): void
+{
+    $items = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($webRoot, FilesystemIterator::SKIP_DOTS));
+    foreach ($items as $item) {
+        if (!$item->isFile()) {
+            continue;
+        }
+        $name = $item->getFilename();
+        $extension = strtolower($item->getExtension());
+        $size = $item->getSize();
+        $limit = 10 * 1024 * 1024;
+        if (in_array($extension, ['php', 'html', 'htm', 'js'], true)) {
+            $limit = 1024 * 1024;
+        } elseif ($name === '.htaccess') {
+            $limit = 10 * 1024;
+        }
+        if ($size > $limit) {
+            throw new RuntimeException(sprintf(
+                '%s is %s KB; InfinityFree deletes this file type above %s KB.',
+                substr($item->getPathname(), strlen($webRoot) + 1),
+                number_format($size / 1024, 1),
+                number_format($limit / 1024)
+            ));
+        }
+    }
+}
+
 fwrite(STDOUT, "Building InfinityFree release...\n");
 
 rrmdir($out);
-if (!is_dir($out . '/htdocs') && !mkdir($out . '/htdocs', 0775, true) && !is_dir($out . '/htdocs')) {
+if (!is_dir($web) && !mkdir($web, 0775, true) && !is_dir($web)) {
     fwrite(STDERR, "Cannot create the build directory.\n");
     exit(1);
 }
 
 try {
-    // Application code lives above the web root, so it is never served directly.
+    // Application code ships inside the web root; htdocs/.htaccess denies it.
     foreach (['app', 'config', 'database', 'routes', 'templates', 'bin'] as $directory) {
-        copyTree($root . '/' . $directory, $out . '/' . $directory, ['sqlite', 'log']);
+        copyTree($root . '/' . $directory, $web . '/' . $directory, ['sqlite', 'log']);
     }
 
-    // Anything that is safe to serve lives in htdocs.
-    copyTree($root . '/public', $out . '/htdocs');
+    // Anything that is safe to serve sits at the web root itself.
+    copyTree($root . '/public', $web, [], ['.htaccess']);
+    copyFile($root . '/deploy/infinityfree/htdocs.htaccess', $web . '/.htaccess');
 
     // Guarded one-time installer for shared hosts without SSH.
-    copyFile($root . '/deploy/infinityfree/setup.php', $out . '/htdocs/setup.php');
+    copyFile($root . '/deploy/infinityfree/setup.php', $web . '/setup.php');
 
-    copyFile($root . '/.env.example', $out . '/.env.example');
+    copyFile($root . '/.env.example', $web . '/.env.example');
 
     foreach (['logs', 'cache', 'uploads'] as $runtime) {
-        $path = $out . '/storage/' . $runtime;
+        $path = $web . '/storage/' . $runtime;
         if (!is_dir($path) && !mkdir($path, 0775, true) && !is_dir($path)) {
             throw new RuntimeException('Cannot create ' . $path);
         }
         file_put_contents($path . '/.gitkeep', '');
     }
 
+    assertUploadLimits($web);
+
     $commit = trim((string) @shell_exec('cd ' . escapeshellarg($root) . ' && git rev-parse --short HEAD 2>/dev/null'));
     $release = "VELTRON DIGITAL — InfinityFree release\n"
         . 'Built: ' . date('c') . "\n"
         . 'Commit: ' . ($commit !== '' ? $commit : 'unknown') . "\n\n"
-        . "Upload this folder to the account root so that:\n"
-        . "  htdocs/        -> the public web root\n"
-        . "  app/ config/ database/ routes/ templates/ bin/  -> above htdocs\n"
-        . "  storage/       -> above htdocs, writable\n"
-        . "  .env           -> create once above htdocs (never inside htdocs)\n\n"
-        . "First install: open https://your-domain/setup.php, paste INSTALL_TOKEN\n"
-        . "from .env and create the administrator, then delete setup.php.\n";
+        . "Upload the CONTENTS of this folder to the InfinityFree account root, so that:\n"
+        . "  htdocs/        -> the public web root (index.php, assets/, setup.php)\n"
+        . "  htdocs/app|config|database|routes|templates|bin|storage -> inside it,\n"
+        . "                    blocked from HTTP by htdocs/.htaccess\n\n"
+        . "InfinityFree deletes files uploaded outside htdocs, so nothing may sit above it.\n\n"
+        . "First install: create htdocs/.env from .env.example, open\n"
+        . "https://your-domain/setup.php, paste INSTALL_TOKEN and create the\n"
+        . "administrator, then delete setup.php.\n";
     file_put_contents($out . '/RELEASE.txt', $release);
 } catch (Throwable $e) {
     fwrite(STDERR, 'Build failed: ' . $e->getMessage() . "\n");
@@ -155,8 +192,8 @@ foreach ($files as $file) {
 $zip->close();
 
 $count = 0;
-foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($out, FilesystemIterator::SKIP_DOTS)) as $file) {
+foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($web, FilesystemIterator::SKIP_DOTS)) as $file) {
     $count++;
 }
-fwrite(STDOUT, "✓ build/infinityfree/ ($count files)\n");
+fwrite(STDOUT, "✓ build/infinityfree/htdocs/ ($count files)\n");
 fwrite(STDOUT, "✓ build/veltron-infinityfree.zip (" . number_format(filesize($zipPath) / 1024, 1) . " KB)\n");

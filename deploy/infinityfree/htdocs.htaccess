@@ -1,0 +1,41 @@
+# Web root for InfinityFree.
+#
+# InfinityFree deletes files uploaded outside htdocs and confines PHP writes to
+# it, so the application lives inside this directory. These rules are what keep
+# app/, config/, storage/, the database and .env out of reach over HTTP.
+
+Options -Indexes
+DirectoryIndex index.php
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteBase /
+
+    # Application code, configuration, data and templates are never served.
+    RewriteRule ^(app|config|database|routes|storage|templates|tests|bin|docs)(/|$) - [F,L]
+
+    # Serve existing files/directories directly.
+    RewriteCond %{REQUEST_FILENAME} -f [OR]
+    RewriteCond %{REQUEST_FILENAME} -d
+    RewriteRule ^ - [L]
+
+    # Everything else goes through the front controller.
+    RewriteRule ^ index.php [QSA,L]
+</IfModule>
+
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+    Header always set Permissions-Policy "geolocation=(), microphone=(), camera=()"
+</IfModule>
+
+# Dotfiles: .env, .env.example, editor and VCS leftovers.
+<FilesMatch "^\.">
+    Require all denied
+</FilesMatch>
+
+# Packages and installer notes are not needed once installed.
+<FilesMatch "^(composer\.(json|lock)|RELEASE\.txt)$">
+    Require all denied
+</FilesMatch>

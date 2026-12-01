@@ -36,8 +36,17 @@ if (!function_exists('url')) {
 if (!function_exists('asset')) {
     function asset(string $path): string
     {
-        $file = BASE_PATH . '/public/assets/' . ltrim($path, '/');
-        $version = is_file($file) ? (string) filemtime($file) : '1';
+        // document root at /public (VPS, cPanel) or a flattened web root
+        // where assets/ sits beside app/ (InfinityFree).
+        $relative = ltrim($path, '/');
+        $file = null;
+        foreach ([BASE_PATH . '/public/assets/' . $relative, BASE_PATH . '/assets/' . $relative] as $candidate) {
+            if (is_file($candidate)) {
+                $file = $candidate;
+                break;
+            }
+        }
+        $version = $file !== null ? (string) filemtime($file) : '1';
         return url('/assets/' . ltrim($path, '/')) . '?v=' . $version;
     }
 }

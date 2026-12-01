@@ -1,7 +1,10 @@
 name: InfinityFree release
 
 # Tests every push, then builds the shared-hosting package. On main it is also
-# uploaded to an InfinityFree account over FTP when the FTP secrets are set.
+# uploaded to an InfinityFree account over FTP when the FTP secrets are set:
+#   FTP_SERVER    ftpupload.net            (hostname only, no ftp:// and no path)
+#   FTP_USERNAME  if0_XXXXXXXX             ("FTP Details" in the client area)
+#   FTP_PASSWORD  the hosting account password shown under "FTP Details"
 on:
   push:
     branches: [main]
@@ -10,7 +13,9 @@ on:
 
 concurrency:
   group: infinityfree-${{ github.ref }}
-  cancel-in-progress: true
+  # Never cancel an FTP sync that is already running; a half-uploaded release
+  # is worse than a stale one. Pull requests can still cancel each other.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test-and-build:
@@ -42,11 +47,34 @@ jobs:
   deploy:
     name: Deploy to InfinityFree
     needs: test-and-build
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    if: >-
+      github.ref == 'refs/heads/main'
+      && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     environment: infinityfree
     steps:
       - uses: actions/checkout@v4
+
+      # Fail with a readable message instead of an FTP authentication error.
+      - name: Check the FTP credentials are configured
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: |
+          missing=""
+          if [ -z "$FTP_SERVER" ]; then missing="$missing FTP_SERVER"; fi
+          if [ -z "$FTP_USERNAME" ]; then missing="$missing FTP_USERNAME"; fi
+          if [ -z "$FTP_PASSWORD" ]; then missing="$missing FTP_PASSWORD"; fi
+          if [ -n "$missing" ]; then
+            echo "::error::Missing repository secrets:$missing. Add them under Settings -> Secrets and variables -> Actions; see docs/INFINITYFREE.md."
+            exit 1
+          fi
+          case "$FTP_SERVER" in
+            *ftp://*|*ftps://*|*/*) echo "::error::FTP_SERVER must be a bare hostname such as ftpupload.net (it is '$FTP_SERVER')."; exit 1 ;;
+          esac
+          echo "FTP credentials are configured; deploying to $FTP_SERVER."
 
       - name: Set up PHP
         uses: shivammathur/setup-php@v2
@@ -58,24 +86,36 @@ jobs:
       - name: Build the InfinityFree package
         run: php bin/build-release
 
-      # Repository secrets: FTP_SERVER (e.g. ftpupload.net), FTP_USERNAME
-      # (if0_xxxxxxxx) and FTP_PASSWORD. Create the target account's `.env`
-      # once via FTP/File Manager; it is never uploaded or deleted here.
+      # InfinityFree serves the site from htdocs, so that is the only directory
+      # that may be written to (files elsewhere are deleted by the host).
+      # htdocs/.env and the database are created once by hand and excluded here.
       - name: Upload over FTP
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:
           server: ${{ secrets.FTP_SERVER }}
           username: ${{ secrets.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
-          protocol: ftp
+          protocol: ftps
           port: 21
-          local-dir: ./build/infinityfree/
-          server-dir: ./
+          timeout: 60000
+          local-dir: ./build/infinityfree/htdocs/
+          server-dir: ./htdocs/
           dangerous-clean-slate: false
           log-level: standard
           exclude: |
+            **/.git*
+            **/.git*/**
+            **/node_modules/**
             **/.env
             **/storage/database.sqlite
+            **/storage/database.sqlite-*
+            **/storage/installed.lock
             **/storage/logs/**
             **/storage/cache/**
             **/storage/uploads/**
+
+      - name: Deploy summary
+        run: |
+          echo "Uploaded the release to htdocs/." | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "First install only: create htdocs/.env, then open /setup.php with INSTALL_TOKEN." | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "After installing, remove INSTALL_TOKEN and delete setup.php; later pushes re-upload it, but it stays inert (404 without a token, 403 once installed)." | tee -a "$GITHUB_STEP_SUMMARY"
