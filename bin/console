@@ -51,6 +51,16 @@ function fail(string $message): never
     exit(1);
 }
 
+/**
+ * Resolve a service with its constructor dependencies for CLI commands.
+ */
+function service(string $class): object
+{
+    static $container = null;
+    $container ??= new App\Core\Container();
+    return $container->get($class);
+}
+
 function ensureInstalled(): void
 {
     try {
@@ -174,7 +184,7 @@ try {
 
         case 'catalog:sync':
             ensureInstalled();
-            $result = (new App\Services\CatalogService())->sync();
+            $result = service(App\Services\CatalogService::class)->sync();
             if (!$result['ok']) {
                 fail('Catalogue sync failed: ' . $result['message']);
             }
@@ -183,13 +193,13 @@ try {
 
         case 'savings:run':
             ensureInstalled();
-            $summary = (new App\Services\SavingsService())->runDueSchedules();
+            $summary = service(App\Services\SavingsService::class)->runDueSchedules();
             line(sprintf('Savings schedules processed: %d, credited: %d, skipped: %d', $summary['processed'], $summary['credited'], $summary['skipped']));
             break;
 
         case 'ledger:verify':
             ensureInstalled();
-            $result = (new App\Services\LedgerService())->verifyBalances();
+            $result = service(App\Services\LedgerService::class)->verifyBalances();
             line($result['ok'] ? '✓ Ledger is consistent.' : '✖ Ledger discrepancies found.');
             foreach ($result['issues'] as $issue) {
                 line('  - ' . $issue);
