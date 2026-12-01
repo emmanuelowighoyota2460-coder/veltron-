@@ -264,13 +264,36 @@ final class SecretsService
         try {
             $settings->put($key, $value, (string) $definition['store_group'], true);
         } catch (Throwable $e) {
-            // Most commonly a missing/too-short APP_KEY: Crypto refuses to encrypt.
+            // Only blame APP_KEY when encryption is what actually failed; a
+            // database or filesystem fault must be reported as itself.
+            if (!self::encryptionAvailable()) {
+                return [
+                    'ok' => false,
+                    'message' => $definition['label'] . ' could not be saved because APP_KEY is missing or too short. Encryption needs a 32+ character APP_KEY — run: php bin/console key:generate',
+                ];
+            }
+            $detail = trim(str_replace($value, '[redacted]', $e->getMessage()));
             return [
                 'ok' => false,
-                'message' => $definition['label'] . ' could not be saved. APP_KEY must be configured (32+ characters) before secrets can be encrypted. Run: php bin/console key:generate',
+                'message' => $definition['label'] . ' could not be saved: '
+                    . ($detail !== '' ? $detail : 'an unexpected storage error occurred (APP_KEY is configured, so this is not a key problem).'),
             ];
         }
         return ['ok' => true, 'message' => $definition['label'] . ' saved encrypted.'];
+    }
+
+    /**
+     * Whether the configured APP_KEY can actually encrypt. Used to attribute a
+     * save failure to the key only when the key is really the cause.
+     */
+    private static function encryptionAvailable(): bool
+    {
+        try {
+            Crypto::encrypt('veltron-encryption-probe');
+            return true;
+        } catch (Throwable) {
+            return false;
+        }
     }
 
     /** @return array{ok:bool,message:string} */

@@ -123,55 +123,20 @@ try {
             $name = trim((string) ($options['name'] ?? 'Platform Administrator'));
             $password = (string) ($options['password'] ?? '');
 
-            if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-                fail('Provide a valid --email.');
-            }
             if ($password === '') {
+                if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                    fail('Provide a valid --email.');
+                }
                 $password = readPassword();
             }
-            if (strlen($password) < 10 || !preg_match('/[A-Za-z]/', $password) || !preg_match('/[0-9]/', $password)) {
-                fail('Password must be at least 10 characters and include a letter and a number.');
-            }
 
-            $existing = Database::first('SELECT id, role FROM users WHERE email = :email', ['email' => $email]);
-            if ($existing !== null) {
-                Database::update('users', [
-                    'password_hash' => password_hash($password, PASSWORD_DEFAULT),
-                    'role' => 'admin',
-                    'status' => 'active',
-                    'email_verified_at' => now(),
-                    'updated_at' => now(),
-                ], 'id = :id', ['id' => $existing['id']]);
-                line('✓ Existing account promoted to administrator: ' . $email);
-                break;
+            // Shared with the InfinityFree web installer so both entry points
+            // apply the same validation, promotion and wallet rules.
+            $result = service(App\Services\AdminAccountService::class)->createOrPromote($email, $password, $name);
+            if (!$result['ok']) {
+                fail($result['message']);
             }
-
-            $userId = Database::insert('users', [
-                'uuid' => uuid(),
-                'name' => $name,
-                'email' => $email,
-                'password_hash' => password_hash($password, PASSWORD_DEFAULT),
-                'role' => 'admin',
-                'status' => 'active',
-                'email_verified_at' => now(),
-                'kyc_status' => 'verified',
-                'referral_code' => strtoupper(substr(bin2hex(random_bytes(4)), 0, 8)),
-                'currency' => (string) Config::get('app.currency', 'USD'),
-                'timezone' => (string) Config::get('app.timezone', 'UTC'),
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
-            $wallet = app_wallet_currency();
-            Database::insert('wallets', [
-                'user_id' => $userId,
-                'currency' => $wallet,
-                'balance_minor' => 0,
-                'available_minor' => 0,
-                'pending_minor' => 0,
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
-            line('✓ Administrator created: ' . $email);
+            line('✓ ' . $result['message']);
             break;
 
         case 'key:generate':
@@ -253,9 +218,4 @@ function readPassword(): string
         line('');
     }
     return $password;
-}
-
-function app_wallet_currency(): string
-{
-    return (string) Config::get('app.currency', 'USD');
 }

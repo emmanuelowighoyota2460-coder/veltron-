@@ -14,6 +14,7 @@ use App\Core\Database;
 use App\Core\Env;
 use App\Core\Migrator;
 use App\Core\Schema;
+use App\Services\AdminAccountService;
 
 require dirname(__DIR__) . '/app/bootstrap.php';
 require dirname(__DIR__) . '/database/seeders/DatabaseSeeder.php';
@@ -44,61 +45,33 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         $error = 'Invalid installation token.';
     } elseif (strlen((string) Config::get('app.key', '')) < 32) {
         $error = 'APP_KEY is missing or too short. Set a 32+ character APP_KEY in .env first.';
-    } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-        $error = 'Enter a valid administrator email address.';
-    } elseif (strlen($password) < 10 || !preg_match('/[A-Za-z]/', $password) || !preg_match('/[0-9]/', $password)) {
-        $error = 'The password must be at least 10 characters and include a letter and a number.';
     } else {
-        try {
-            $migrator = new Migrator(new Schema(Database::connection()));
-            $ran = $migrator->up();
-            (new DatabaseSeeder())->run();
-            $summary[] = $ran === [] ? 'Schema already up to date.' : 'Applied ' . count($ran) . ' migration(s).';
-            $summary[] = 'Baseline data seeded.';
+        // Same service as `php bin/console admin:create`, so the two installer
+        // paths cannot diverge. Validate first: bad input must never reach the
+        // migration/seeder run, which writes to the database.
+        $adminAccounts = new AdminAccountService();
+        $invalid = $adminAccounts->validateInput($email, $password);
+        if ($invalid !== null) {
+            $error = $invalid;
+        } else {
+            try {
+                $migrator = new Migrator(new Schema(Database::connection()));
+                $ran = $migrator->up();
+                (new DatabaseSeeder())->run();
+                $summary[] = $ran === [] ? 'Schema already up to date.' : 'Applied ' . count($ran) . ' migration(s).';
+                $summary[] = 'Baseline data seeded.';
 
-            $existing = Database::first('SELECT id FROM users WHERE email = :email', ['email' => $email]);
-            if ($existing !== null) {
-                Database::update('users', [
-                    'name' => $name,
-                    'password_hash' => password_hash($password, PASSWORD_DEFAULT),
-                    'role' => 'admin',
-                    'status' => 'active',
-                    'email_verified_at' => now(),
-                    'updated_at' => now(),
-                ], 'id = :id', ['id' => $existing['id']]);
-                $summary[] = 'Existing account promoted to administrator.';
-            } else {
-                $userId = Database::insert('users', [
-                    'uuid' => uuid(),
-                    'name' => $name,
-                    'email' => $email,
-                    'password_hash' => password_hash($password, PASSWORD_DEFAULT),
-                    'role' => 'admin',
-                    'status' => 'active',
-                    'email_verified_at' => now(),
-                    'kyc_status' => 'verified',
-                    'referral_code' => strtoupper(substr(bin2hex(random_bytes(4)), 0, 8)),
-                    'currency' => (string) Config::get('app.currency', 'USD'),
-                    'timezone' => (string) Config::get('app.timezone', 'UTC'),
-                    'created_at' => now(),
-                    'updated_at' => now(),
-                ]);
-                Database::insert('wallets', [
-                    'user_id' => $userId,
-                    'currency' => (string) Config::get('app.currency', 'USD'),
-                    'balance_minor' => 0,
-                    'available_minor' => 0,
-                    'pending_minor' => 0,
-                    'created_at' => now(),
-                    'updated_at' => now(),
-                ]);
-                $summary[] = 'Administrator created.';
+                $result = $adminAccounts->createOrPromote($email, $password, $name);
+                if (!$result['ok']) {
+                    $error = $result['message'];
+                } else {
+                    $summary[] = $result['message'];
+                    @file_put_contents($lockFile, date('c') . ' installed via setup.php' . PHP_EOL, LOCK_EX);
+                    $done = true;
+                }
+            } catch (Throwable $e) {
+                $error = 'Installation failed: ' . $e->getMessage();
             }
-
-            @file_put_contents($lockFile, date('c') . ' installed via setup.php' . PHP_EOL, LOCK_EX);
-            $done = true;
-        } catch (Throwable $e) {
-            $error = 'Installation failed: ' . $e->getMessage();
         }
     }
 }

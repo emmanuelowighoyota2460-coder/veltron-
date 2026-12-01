@@ -16,6 +16,7 @@ use App\Core\Database;
 use App\Core\Env;
 use App\Core\Migrator;
 use App\Core\Schema;
+use App\Services\AdminAccountService;
 use App\Services\CatalogService;
 use App\Services\InsufficientFundsException;
 use App\Services\LedgerService;
@@ -346,6 +347,61 @@ test('saving without APP_KEY returns a clear error instead of throwing', functio
     assertTrue($result['ok'] === false, 'save must fail without APP_KEY');
     assertTrue(str_contains($result['message'], 'APP_KEY'), 'error must name APP_KEY: ' . $result['message']);
     assertSame(0, (int) Database::scalar("SELECT COUNT(*) FROM system_settings WHERE setting_key = 'telegram_bot_token'"), 'nothing may be stored');
+});
+
+test('a storage failure is not blamed on APP_KEY and never echoes the secret', function () use ($settings): void {
+    $original = Config::get('app.key');
+    Config::set('app.key', str_repeat('veltron-test-key-', 3));
+    Database::execute('ALTER TABLE system_settings RENAME TO system_settings_unavailable');
+    try {
+        $result = SecretsService::save('mail_password', 'mailbox-password-value', $settings);
+    } finally {
+        Database::execute('ALTER TABLE system_settings_unavailable RENAME TO system_settings');
+        Config::set('app.key', (string) $original);
+    }
+    assertTrue($result['ok'] === false, 'save must fail while the settings table is missing');
+    assertTrue(!str_contains($result['message'], 'APP_KEY'), 'error must not blame APP_KEY: ' . $result['message']);
+    assertTrue(!str_contains($result['message'], 'mailbox-password-value'), 'error must not echo the secret');
+});
+
+// ---------------------------------------------------------------------------
+// Administrator provisioning (shared by bin/console and the web installer)
+// ---------------------------------------------------------------------------
+test('administrator provisioning creates once, then promotes without duplicating', function (): void {
+    $service = new AdminAccountService();
+    $email = 'shared.admin@example.com';
+
+    $first = $service->createOrPromote($email, 'Sup3rSecretPass', 'Shared Admin');
+    assertTrue($first['ok'], 'first call should succeed: ' . $first['message']);
+    assertTrue($first['created'], 'first call should create the account');
+    $userId = (int) $first['user_id'];
+    assertSame('admin', Database::scalar('SELECT role FROM users WHERE id = :id', ['id' => $userId]), 'user must be an administrator');
+    assertSame(1, (int) Database::scalar('SELECT COUNT(*) FROM wallets WHERE user_id = :id', ['id' => $userId]), 'new administrator must get a wallet');
+
+    $second = $service->createOrPromote($email, 'An0therSecretPass', 'Shared Admin');
+    assertTrue($second['ok'], 'second call should succeed: ' . $second['message']);
+    assertSame(false, $second['created'], 'second call must promote instead of creating');
+    assertSame($userId, (int) $second['user_id'], 'promotion must reuse the existing account');
+    assertSame(1, (int) Database::scalar('SELECT COUNT(*) FROM wallets WHERE user_id = :id', ['id' => $userId]), 'promotion must not duplicate the wallet');
+    assertSame('admin', Database::scalar('SELECT role FROM users WHERE id = :id', ['id' => $userId]), 'role must stay administrator');
+});
+
+test('administrator provisioning validates input the same way for both entry points', function (): void {
+    $service = new AdminAccountService();
+
+    $badEmail = $service->createOrPromote('not-an-email', 'Sup3rSecretPass');
+    assertTrue($badEmail['ok'] === false, 'invalid email must be rejected');
+    assertSame(null, $badEmail['user_id'], 'rejected input must not return a user');
+
+    // The web installer calls this before its migration run.
+    assertSame(null, $service->validateInput(' Owner@Example.com ', 'Sup3rSecretPass'), 'valid input must pass pre-flight validation');
+    assertTrue($service->validateInput('not-an-email', 'Sup3rSecretPass') !== null, 'pre-flight validation must reject a bad email');
+    assertTrue($service->validateInput('owner@example.com', 'short') !== null, 'pre-flight validation must reject a weak password');
+
+    $weakPassword = $service->createOrPromote('weak.admin@example.com', 'short');
+    assertTrue($weakPassword['ok'] === false, 'weak password must be rejected');
+    assertTrue(str_contains($weakPassword['message'], '10'), 'error must state the minimum length: ' . $weakPassword['message']);
+    assertSame(0, (int) Database::scalar("SELECT COUNT(*) FROM users WHERE email = 'weak.admin@example.com'"), 'rejected signup must not create a user');
 });
 
 // ---------------------------------------------------------------------------
