@@ -166,3 +166,6 @@ vite.config.ts.timestamp-*
 
 # Review screenshots (local only)
 artifacts/
+
+# Release builds
+/build/

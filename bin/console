@@ -29,6 +29,14 @@ if (PHP_SAPI !== 'cli') {
     exit("Console commands must be run from the command line.\n");
 }
 
+// Console commands see the same credentials as the web app: values saved from
+// Admin → Secrets & credentials apply when no environment value is set.
+try {
+    \App\Services\SecretsService::applyToConfig();
+} catch (\Throwable) {
+    // Fresh install or unavailable database: environment values remain.
+}
+
 $argv = $_SERVER['argv'];
 array_shift($argv);
 $command = $argv[0] ?? 'help';

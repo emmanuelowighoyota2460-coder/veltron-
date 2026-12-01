@@ -80,10 +80,11 @@ and is driven by data attributes.
 | Secret | Where it lives |
 | --- | --- |
 | `APP_KEY` | `.env` only; encrypts stored provider keys |
-| `TUDOWEBS_API_KEY` | `.env`, or the encrypted `system_settings` row (env wins) |
-| `TUDOWEBS_WEBHOOK_SECRET` | `.env` |
-| Gateway secret keys | `.env` |
-| SMTP password | `.env` |
+| `TUDOWEBS_API_KEY` | `.env`, or **Admin → Secrets & credentials** (env wins) |
+| `TUDOWEBS_WEBHOOK_SECRET` | `.env`, or **Admin → Secrets & credentials** (env wins) |
+| `MARKET_DATA_API_KEY`, `TELEGRAM_BOT_TOKEN` | `.env`, or **Admin → Secrets & credentials** (env wins) |
+| Paystack / Flutterwave keys and webhook secrets | `.env`, or **Admin → Secrets & credentials** (env wins) |
+| SMTP password (`MAIL_PASSWORD`) | `.env`, or **Admin → Secrets & credentials** (env wins) |
 | Customer passwords | Hashed in the database |
 | 2FA secrets | Encrypted; backup codes hashed |
 
@@ -95,6 +96,11 @@ Rules:
    stored in the database — previously encrypted values become unreadable.
 4. The admin panel never renders a stored secret in full; it shows configuration
    state only.
+5. A secret entered on **Admin → Secrets & credentials** is encrypted with
+   `APP_KEY` and stored in `system_settings` (`is_secret = 1`). The matching
+   environment variable always takes precedence; while it is set the field is
+   locked in the admin panel. Saving and removing a secret is audit logged by
+   name only — values never appear in logs, responses or HTML.
 
 ## Financial integrity
 

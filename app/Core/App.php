@@ -9,6 +9,15 @@ final class App
 {
     public static function boot(): Container
     {
+        // Publish credentials saved on Admin → Secrets & credentials into the
+        // config tree. Environment values always win; a missing table (fresh
+        // install) or unreadable value simply leaves the config untouched.
+        try {
+            \App\Services\SecretsService::applyToConfig();
+        } catch (Throwable) {
+            // Environment values remain in effect.
+        }
+
         Session::start();
 
         $container = new Container();

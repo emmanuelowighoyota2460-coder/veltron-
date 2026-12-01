@@ -14,9 +14,12 @@ $val = static fn (array $group, string $key, string $default = ''): string => (s
 <div class="page-head">
     <div>
         <h1>Website settings</h1>
-        <p>Operational switches, funding controls and platform copy. Secrets are managed through environment variables.</p>
+        <p>Operational switches, funding controls and platform copy. Credentials live in Secrets &amp; credentials.</p>
     </div>
-    <div class="page-actions"><a class="btn btn-outline" href="<?= e(url('/admin/health')) ?>">System health</a></div>
+    <div class="page-actions">
+        <a class="btn btn-outline" href="<?= e(url('/admin/secrets')) ?>"><i class="bi bi-key"></i> Secrets &amp; credentials</a>
+        <a class="btn btn-outline" href="<?= e(url('/admin/health')) ?>">System health</a>
+    </div>
 </div>
 
 <div class="card card-pad mb-2">
@@ -29,7 +32,7 @@ $val = static fn (array $group, string $key, string $default = ''): string => (s
         <div class="badge <?= $gatewayStatus['webhook_secret'] ? 'badge-success' : 'badge-danger' ?>">Webhook secret <?= $gatewayStatus['webhook_secret'] ? 'set' : 'missing' ?></div>
         <div class="badge badge-muted">Mail: <?= e($gatewayStatus['mail_driver']) ?></div>
     </div>
-    <p class="tiny muted mt-2 mb-0">Credentials are read from the environment only. They are never stored in the database or returned by the API.</p>
+    <p class="tiny muted mt-2 mb-0">Credentials come from the environment or encrypted storage on <a href="<?= e(url('/admin/secrets')) ?>">Secrets &amp; credentials</a>. Values are never rendered.</p>
 </div>
 
 <form method="post" action="<?= e(url('/admin/settings')) ?>">
@@ -77,7 +80,7 @@ $val = static fn (array $group, string $key, string $default = ''): string => (s
             <p class="small muted">Settings are written to <span class="mono">system_settings</span> and cached per request. Changes are audit logged.</p>
             <button class="btn btn-primary btn-block" type="submit"><i class="bi bi-save"></i> Save all settings</button>
             <hr>
-            <p class="tiny muted mb-0">Environment-managed values (API keys, mail credentials, payment secrets, APP_KEY) cannot be edited here by design.</p>
+            <p class="tiny muted mb-0">API keys, webhook secrets and mail credentials are managed on <a href="<?= e(url('/admin/secrets')) ?>">Secrets &amp; credentials</a>. <span class="mono">APP_KEY</span> stays in <span class="mono">.env</span>.</p>
         </div>
     </div>
 </form>

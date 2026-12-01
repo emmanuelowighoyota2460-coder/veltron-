@@ -33,6 +33,7 @@ $groups = [
         ['Support', '/admin/support', 'bi-life-preserver', 'support.manage'],
         ['Security logs', '/admin/logs', 'bi-journal-text', 'logs.view'],
         ['Website settings', '/admin/settings', 'bi-sliders', 'settings.manage'],
+        ['Secrets & credentials', '/admin/secrets', 'bi-key', 'settings.manage'],
         ['Admin roles', '/admin/roles', 'bi-person-badge', 'roles.manage'],
     ],
 ];

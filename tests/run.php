@@ -13,12 +13,15 @@ declare(strict_types=1);
 use App\Core\Config;
 use App\Core\Container;
 use App\Core\Database;
+use App\Core\Env;
 use App\Core\Migrator;
 use App\Core\Schema;
 use App\Services\CatalogService;
 use App\Services\InsufficientFundsException;
 use App\Services\LedgerService;
 use App\Services\OrderService;
+use App\Services\SecretsService;
+use App\Services\SettingsService;
 use App\Services\WalletService;
 use App\Services\WebhookService;
 
@@ -274,6 +277,75 @@ test('order events for unknown provider orders are acknowledged, not applied', f
     ]);
     assertSame(200, $result['status'], 'unknown order should still be acknowledged');
     assertSame('no_local_order', $result['body']['outcome'], 'outcome');
+});
+
+fwrite(STDOUT, "\nSecrets\n");
+$settings = $container->get(SettingsService::class);
+$testAppKey = str_repeat('veltron-test-key-', 3);
+$secretEnvOriginal = getenv('MARKET_DATA_API_KEY');
+
+function restoreSecretEnv(string|false $original): void
+{
+    if ($original === false) {
+        putenv('MARKET_DATA_API_KEY');
+        return;
+    }
+    putenv('MARKET_DATA_API_KEY=' . $original);
+}
+
+test('a secret is encrypted at rest and never stored as plaintext', function () use ($settings, $testAppKey): void {
+    Config::set('app.key', $testAppKey);
+    $result = SecretsService::save('market_data_api_key', 'cg_plaintext_secret_123456', $settings);
+    assertTrue($result['ok'], 'secret should save: ' . $result['message']);
+
+    $row = Database::first('SELECT setting_value, is_secret FROM system_settings WHERE setting_key = :k', ['k' => 'market_data_api_key']);
+    assertTrue($row !== null, 'setting row should exist');
+    assertSame(1, (int) $row['is_secret'], 'row must be flagged secret');
+    assertTrue(!str_contains((string) $row['setting_value'], 'cg_plaintext'), 'ciphertext must not contain the plaintext');
+    assertSame('cg_plaintext_secret_123456', $settings->getSecret('market_data_api_key'), 'stored value must decrypt with APP_KEY');
+});
+
+test('a stored secret reaches config when no environment value is set', function (): void {
+    putenv('MARKET_DATA_API_KEY');
+    Config::set('app.key', str_repeat('veltron-test-key-', 3));
+    Config::set('services.market.api_key', null);
+    SecretsService::applyToConfig();
+    assertSame('cg_plaintext_secret_123456', Config::get('services.market.api_key'), 'database value should be published to config');
+    assertSame('database', SecretsService::status()['market_data_api_key']['source'], 'source should be database');
+});
+
+test('an environment value takes precedence over the stored secret', function () use ($secretEnvOriginal): void {
+    putenv('MARKET_DATA_API_KEY=env_wins_value_98765');
+    // A developer .env may define its own value; Env resolves .env first, so use whatever it reports.
+    $effective = (string) Env::get('MARKET_DATA_API_KEY', 'env_wins_value_98765');
+    Config::set('services.market.api_key', $effective);
+    SecretsService::applyToConfig();
+    assertSame($effective, Config::get('services.market.api_key'), 'stored secret must not override the environment value');
+    assertSame('environment', SecretsService::status()['market_data_api_key']['source'], 'source should be environment');
+    restoreSecretEnv($secretEnvOriginal);
+});
+
+test('clearing a secret removes its value and the config fallback', function () use ($settings): void {
+    $result = SecretsService::clear('market_data_api_key', $settings);
+    assertTrue($result['ok'], 'clear should succeed: ' . $result['message']);
+    assertSame(null, Database::scalar('SELECT setting_value FROM system_settings WHERE setting_key = :k', ['k' => 'market_data_api_key']), 'stored value must be gone');
+    Config::set('services.market.api_key', null);
+    SecretsService::applyToConfig();
+    assertSame(null, Config::get('services.market.api_key'), 'config must not be repopulated after clearing');
+    assertSame('missing', SecretsService::status()['market_data_api_key']['source'], 'source should be missing');
+});
+
+test('saving without APP_KEY returns a clear error instead of throwing', function () use ($settings): void {
+    $original = Config::get('app.key');
+    Config::set('app.key', '');
+    try {
+        $result = SecretsService::save('telegram_bot_token', '123456789:AA_test_token_value', $settings);
+    } finally {
+        Config::set('app.key', (string) $original);
+    }
+    assertTrue($result['ok'] === false, 'save must fail without APP_KEY');
+    assertTrue(str_contains($result['message'], 'APP_KEY'), 'error must name APP_KEY: ' . $result['message']);
+    assertSame(0, (int) Database::scalar("SELECT COUNT(*) FROM system_settings WHERE setting_key = 'telegram_bot_token'"), 'nothing may be stored');
 });
 
 // ---------------------------------------------------------------------------

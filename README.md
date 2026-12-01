@@ -109,7 +109,9 @@ docs/            Installation, deployment, security, testing, API
 
 ## Configuration
 
-All secrets live in `.env` and are read server-side only. The full annotated list
+Secrets are read server-side only. They can live in `.env` or be entered in
+**Admin → Secrets & credentials**, where they are encrypted with `APP_KEY`; the
+environment always takes precedence. The full annotated list
 is in [`.env.example`](.env.example); the essentials:
 
 | Key | Purpose |
@@ -125,8 +127,9 @@ is in [`.env.example`](.env.example); the essentials:
 
 Operational values that change at runtime (announcement, support address, limits,
 payment toggles, referral percentages, margins) live in **Admin → Website settings**
-and are audit logged. API keys, mail credentials and gateway secrets intentionally
-cannot be edited there.
+and are audit logged. API keys, webhook secrets, gateway credentials and the SMTP
+password have their own page, **Admin → Secrets & credentials**; `APP_KEY` itself
+stays in `.env` because it is what encrypts the rest.
 
 ## Console commands
 
@@ -141,6 +144,8 @@ php bin/console savings:run                  # post interest and maturity for sa
 php bin/console ledger:verify                # reconcile wallets against the ledger
 php bin/console key:generate                 # rotate APP_KEY (re-encrypt secrets afterwards)
 php bin/console                              # list everything
+
+php bin/build-release                        # shared-hosting package + zip for FTP deploys
 ```
 
 ## Scheduled tasks
@@ -161,9 +166,10 @@ Log retention, cron examples and monitoring are covered in
 php tests/run.php
 ```
 
-Runs 17 test cases on a throw-away SQLite database: migrations and seeding, ledger
+Runs the suite on a throw-away SQLite database: migrations and seeding, ledger
 balancing, idempotent credits, overdraft rejection, pricing math, order failure
-paths, and the full webhook signature lifecycle. See
+paths, the full webhook signature lifecycle, and secret storage (encryption at
+rest, database-to-config fallback, environment precedence, clearing). See
 [`docs/TESTING.md`](docs/TESTING.md) for what is and is not covered.
 
 ## Documentation
@@ -173,6 +179,7 @@ paths, and the full webhook signature lifecycle. See
 - [`docs/SECURITY.md`](docs/SECURITY.md) — controls, threat model, hardening, disclosure
 - [`docs/TESTING.md`](docs/TESTING.md) — automated tests and manual QA matrix
 - [`docs/API.md`](docs/API.md) — Tudowebs integration contract, pricing, webhooks
+- [`docs/INFINITYFREE.md`](docs/INFINITYFREE.md) — free shared-hosting build, FTP deploy workflow, no-SSH setup
 
 ## Security posture
 

@@ -1,0 +1,81 @@
+name: InfinityFree release
+
+# Tests every push, then builds the shared-hosting package. On main it is also
+# uploaded to an InfinityFree account over FTP when the FTP secrets are set.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: infinityfree-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-and-build:
+    name: Test and build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, curl, openssl, pdo, pdo_sqlite, pdo_mysql, zip
+          coverage: none
+
+      - name: Run the test suite
+        run: php tests/run.php
+
+      - name: Build the InfinityFree package
+        run: php bin/build-release
+
+      - name: Upload the release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: veltron-infinityfree
+          path: build/veltron-infinityfree.zip
+          if-no-files-found: error
+
+  deploy:
+    name: Deploy to InfinityFree
+    needs: test-and-build
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    environment: infinityfree
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, curl, openssl, pdo, pdo_sqlite, pdo_mysql, zip
+          coverage: none
+
+      - name: Build the InfinityFree package
+        run: php bin/build-release
+
+      # Repository secrets: FTP_SERVER (e.g. ftpupload.net), FTP_USERNAME
+      # (if0_xxxxxxxx) and FTP_PASSWORD. Create the target account's `.env`
+      # once via FTP/File Manager; it is never uploaded or deleted here.
+      - name: Upload over FTP
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          protocol: ftp
+          port: 21
+          local-dir: ./build/infinityfree/
+          server-dir: ./
+          dangerous-clean-slate: false
+          log-level: standard
+          exclude: |
+            **/.env
+            **/storage/database.sqlite
+            **/storage/logs/**
+            **/storage/cache/**
+            **/storage/uploads/**

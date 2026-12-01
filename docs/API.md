@@ -23,7 +23,8 @@ Reference: <https://tudowebs.com/docs>
 The key is resolved in this order:
 
 1. `TUDOWEBS_API_KEY` in the environment (`Env::secret`) — wins when present.
-2. The encrypted value stored from **Admin → API management**, encrypted with `APP_KEY`.
+2. The encrypted value stored from **Admin → API management** or **Admin → Secrets &
+   credentials**, encrypted with `APP_KEY`.
 
 The browser never sees either. There is no client-side SDK, no key in HTML, and no
 proxy endpoint that would expose one.

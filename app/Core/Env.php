@@ -55,7 +55,12 @@ final class Env
 
     public static function get(string $key, mixed $default = null): mixed
     {
-        $value = self::$vars[$key] ?? getenv($key);
+        $value = self::$vars[$key] ?? false;
+        if ($value === false || $value === '') {
+            // An empty line in .env must not mask a value supplied by the real
+            // environment (systemd, Apache SetEnv, container secrets).
+            $value = getenv($key);
+        }
         if ($value === false || $value === null || $value === '') {
             return $default;
         }

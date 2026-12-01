@@ -6,6 +6,7 @@ namespace App\Controllers;
 use App\Core\Config;
 use App\Core\Controller;
 use App\Core\Database;
+use App\Core\Env;
 use App\Core\Request;
 use App\Core\Response;
 use App\Core\Session;
@@ -28,7 +29,8 @@ final class AdminApiController extends Controller
     public function index(): Response
     {
         $this->authorize('api.manage');
-        $envKey = trim((string) Config::get('services.tudowebs.api_key', '')) !== '';
+        // Config also carries database-stored secrets, so ask the environment directly.
+        $envKey = trim((string) Env::get('TUDOWEBS_API_KEY', '')) !== '';
         $dbKey = Database::scalar("SELECT COUNT(*) FROM system_settings WHERE setting_key = 'tudowebs_api_key' AND is_secret = 1 AND setting_value IS NOT NULL") > 0;
 
         return $this->view('admin/api', [
@@ -58,8 +60,9 @@ final class AdminApiController extends Controller
             Session::flash('danger', 'That API key does not look valid. Paste the key exactly as issued.');
             return $this->redirect('/admin/api');
         }
-        if (trim((string) Config::get('services.tudowebs.api_key', '')) !== '') {
-            Session::flash('warning', 'TUDOWEBS_API_KEY is set in the environment and takes precedence over this stored key.');
+        if (trim((string) Env::get('TUDOWEBS_API_KEY', '')) !== '') {
+            Session::flash('warning', 'TUDOWEBS_API_KEY is set in the environment and takes precedence. Remove it from the environment to manage the key here.');
+            return $this->redirect('/admin/api');
         }
 
         $this->settings->put('tudowebs_api_key', $key, 'api', true);

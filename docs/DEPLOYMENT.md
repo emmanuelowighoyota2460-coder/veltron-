@@ -13,6 +13,8 @@ Composer or container runtime is required.
 - A backup destination outside the web root
 
 Follow [INSTALL.md](INSTALL.md) first; this guide covers running it safely.
+Shared hosting without SSH or cron (InfinityFree) has a dedicated build and FTP
+workflow: see [INFINITYFREE.md](INFINITYFREE.md).
 
 ## Apache
 

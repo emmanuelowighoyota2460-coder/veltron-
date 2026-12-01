@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 use App\Controllers\AdminApiController;
 use App\Controllers\AdminController;
+use App\Controllers\AdminSecretsController;
 use App\Controllers\AnalyticsController;
 use App\Controllers\AuthController;
 use App\Controllers\DashboardController;
@@ -166,6 +167,8 @@ return static function (Router $router): void {
     $router->get('/admin/webhooks', [AdminController::class, 'webhooks'], $admin);
     $router->get('/admin/settings', [AdminController::class, 'settings'], $admin);
     $router->post('/admin/settings', [AdminController::class, 'saveSettings'], $admin);
+    $router->get('/admin/secrets', [AdminSecretsController::class, 'index'], $admin);
+    $router->post('/admin/secrets', [AdminSecretsController::class, 'save'], $admin);
     $router->get('/admin/roles', [AdminController::class, 'roles'], $admin);
     $router->post('/admin/roles/{slug}', [AdminController::class, 'updateRolePermissions'], $admin);
     $router->get('/admin/health', [AdminController::class, 'health'], $admin);
