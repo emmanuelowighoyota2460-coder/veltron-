@@ -37,37 +37,53 @@ $groups = [
         ['Admin roles', '/admin/roles', 'bi-person-badge', 'roles.manage'],
     ],
 ];
+$role = (string) ($authUser['role'] ?? 'admin');
 ?>
 <aside class="admin-sidebar" aria-label="Administration navigation">
-    <div class="sidebar-brand">
+    <div class="admin-brand">
         <a class="brand light" href="<?= e(url('/admin')) ?>">
-            <img class="brand-mark" src="<?= e(url('/assets/img/logo-mark.svg')) ?>" alt="" width="40" height="40">
+            <img class="brand-mark" src="<?= e(url('/assets/img/logo-mark.svg')) ?>" alt="" width="38" height="38">
             <span class="brand-name"><?= e($appName) ?><span>Control Centre</span></span>
         </a>
+        <span class="admin-env" title="Signed in to the live administration area">LIVE</span>
     </div>
 
-    <nav class="side-nav">
-        <?php foreach ($groups as $section => $links): ?>
-            <div class="side-section"><?= e($section) ?></div>
-            <?php foreach ($links as [$label, $path, $icon, $permission]): ?>
-                <?php if ($permission !== '' && !\App\Core\Auth::can($permission)) { continue; } ?>
+    <div class="admin-nav">
+        <nav class="side-nav">
+            <?php foreach ($groups as $section => $links): ?>
                 <?php
-                $active = $currentPath === $path || ($path !== '/admin' && str_starts_with($currentPath, $path));
+                $visible = array_filter($links, static fn (array $link): bool => $link[3] === '' || \App\Core\Auth::can($link[3]));
+                if ($visible === []) {
+                    continue;
+                }
                 ?>
-                <a class="side-link <?= $active ? 'active' : '' ?>" href="<?= e(url($path)) ?>">
-                    <i class="bi <?= e($icon) ?>"></i> <?= e($label) ?>
-                </a>
+                <div class="side-section"><?= e($section) ?></div>
+                <?php foreach ($visible as [$label, $path, $icon, $permission]): ?>
+                    <?php
+                    $active = $currentPath === $path || ($path !== '/admin' && str_starts_with($currentPath, $path));
+                    ?>
+                    <a class="side-link <?= $active ? 'active' : '' ?>" href="<?= e(url($path)) ?>" <?= $active ? 'aria-current="page"' : '' ?>>
+                        <i class="bi <?= e($icon) ?>"></i> <span class="side-link-label"><?= e($label) ?></span>
+                    </a>
+                <?php endforeach; ?>
             <?php endforeach; ?>
-        <?php endforeach; ?>
-        <div class="side-section">Exit</div>
-        <a class="side-link" href="<?= e(url('/dashboard')) ?>"><i class="bi bi-arrow-left"></i> Customer view</a>
-    </nav>
 
-    <div class="sidebar-foot">
-        <div class="plan-mini">
-            <div class="pm-label">Signed in as</div>
-            <div class="pm-name"><?= e($authUser['name'] ?? '') ?></div>
-            <a href="<?= e(url('/admin/roles')) ?>">Roles &amp; permissions <i class="bi bi-arrow-right"></i></a>
+            <div class="side-section">Exit</div>
+            <a class="side-link" href="<?= e(url('/dashboard')) ?>"><i class="bi bi-arrow-left"></i> <span class="side-link-label">Customer view</span></a>
+        </nav>
+    </div>
+
+    <div class="admin-sidebar-foot">
+        <div class="admin-user">
+            <span class="avatar"><?= e(user_initials($authUser['name'] ?? '')) ?></span>
+            <div class="admin-user-info">
+                <strong><?= e($authUser['name'] ?? 'Administrator') ?></strong>
+                <span><?= e(ucfirst($role)) ?> account</span>
+            </div>
+            <form method="post" action="<?= e(url('/logout')) ?>">
+                <?= csrf_field() ?>
+                <button class="admin-signout" type="submit" title="Sign out" aria-label="Sign out"><i class="bi bi-box-arrow-right"></i></button>
+            </form>
         </div>
     </div>
 </aside>
