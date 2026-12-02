@@ -158,7 +158,7 @@ jobs:
           rm -f "$root_body"
 
           failed=0
-          for path in /.env /app/ /storage/; do
+          for path in /.env /app/ /config/ /routes/ /templates/ /bin/ /storage/; do
             body="$(mktemp)"
             if ! code="$(curl_check "$SITE_URL$path" "$body")"; then
               echo "::error::$SITE_URL$path could not be fetched, so it cannot be proven protected."
@@ -182,7 +182,7 @@ jobs:
             echo "::error::Post-deploy smoke check failed; the live site exposes files that must stay private."
             exit 1
           fi
-          echo "/.env, /app/ and /storage/ are not reachable on $SITE_URL." | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+          echo "Source paths are not reachable on $SITE_URL: /.env /app/ /config/ /routes/ /templates/ /bin/ /storage/" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
 
       - name: Deploy summary
         if: success()
